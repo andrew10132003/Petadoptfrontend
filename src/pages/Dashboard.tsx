@@ -1,3 +1,4 @@
+
 import {
   useEffect,
   useState,
@@ -13,6 +14,7 @@ import {
   getMyAdoptions,
   cancelAdoption,
   respondToInformationRequest,
+  respondToMeetAndGreet,
 } from "../api/adoptionService";
 
 // =====================================================
@@ -34,6 +36,18 @@ type InformationRequest = {
   response?: string;
   requestedAt?: string;
   respondedAt?: string | null;
+};
+
+type MeetAndGreet = {
+  scheduledAt: string | null;
+  location: string;
+  notes?: string;
+  status:
+    | "not-scheduled"
+    | "proposed"
+    | "confirmed"
+    | "completed"
+    | "cancelled";
 };
 
 type Adoption = {
@@ -76,7 +90,9 @@ type Adoption = {
   createdAt?: string;
   updatedAt?: string;
   informationRequests?: InformationRequest[];
+  meetAndGreet?: MeetAndGreet;
 };
+
 type User = {
   id?: string;
   _id?: string;
@@ -117,6 +133,9 @@ function Dashboard() {
   const [responseLoading, setResponseLoading] =
     useState<string | null>(null);
 
+  const [meetingLoading, setMeetingLoading] =
+    useState<string | null>(null);
+
   // ===================================================
   // GET USER
   // ===================================================
@@ -128,10 +147,6 @@ function Dashboard() {
     const token =
       localStorage.getItem("token");
 
-    // -----------------------------------------------
-    // NO LOGIN
-    // -----------------------------------------------
-
     if (!token || !userData) {
       navigate("/login");
       return;
@@ -140,10 +155,6 @@ function Dashboard() {
     try {
       const parsedUser: User =
         JSON.parse(userData);
-
-      // ---------------------------------------------
-      // THIS PAGE IS FOR ADOPTERS
-      // ---------------------------------------------
 
       if (parsedUser.role !== "adopter") {
         if (parsedUser.role === "admin") {
@@ -205,14 +216,6 @@ function Dashboard() {
         response
       );
 
-      // ------------------------------------------------
-      // BACKEND RETURNS:
-      //
-      // {
-      //   adoptions: [...]
-      // }
-      // ------------------------------------------------
-
       const adoptionData =
         response?.adoptions || [];
 
@@ -225,35 +228,18 @@ function Dashboard() {
         error
       );
 
-      // -----------------------------------------------
-      // AXIOS ERROR
-      // -----------------------------------------------
-
       if (axios.isAxiosError(error)) {
-
-        // ---------------------------------------------
-        // TOKEN EXPIRED / INVALID
-        // ---------------------------------------------
 
         if (
           error.response?.status === 401
         ) {
-          localStorage.removeItem(
-            "token"
-          );
-
-          localStorage.removeItem(
-            "user"
-          );
+          localStorage.removeItem("token");
+          localStorage.removeItem("user");
 
           navigate("/login");
 
           return;
         }
-
-        // ---------------------------------------------
-        // FORBIDDEN
-        // ---------------------------------------------
 
         if (
           error.response?.status === 403
@@ -265,10 +251,6 @@ function Dashboard() {
 
           return;
         }
-
-        // ---------------------------------------------
-        // OTHER SERVER ERROR
-        // ---------------------------------------------
 
         setError(
           error.response?.data?.message ||
@@ -305,10 +287,6 @@ function Dashboard() {
     adoptionId: string
   ) => {
 
-    // -----------------------------------------------
-    // CONFIRMATION
-    // -----------------------------------------------
-
     const confirmed =
       window.confirm(
         "Are you sure you want to cancel this adoption request?"
@@ -324,10 +302,6 @@ function Dashboard() {
 
       setError("");
 
-      // ---------------------------------------------
-      // API CALL
-      // ---------------------------------------------
-
       const response =
         await cancelAdoption(
           adoptionId
@@ -337,10 +311,6 @@ function Dashboard() {
         "Cancel Response:",
         response
       );
-
-      // ---------------------------------------------
-      // REFRESH REQUESTS
-      // ---------------------------------------------
 
       await fetchAdoptions();
 
@@ -359,29 +329,16 @@ function Dashboard() {
         axios.isAxiosError(error)
       ) {
 
-        // -------------------------------------------
-        // UNAUTHORIZED
-        // -------------------------------------------
-
         if (
           error.response?.status === 401
         ) {
-          localStorage.removeItem(
-            "token"
-          );
-
-          localStorage.removeItem(
-            "user"
-          );
+          localStorage.removeItem("token");
+          localStorage.removeItem("user");
 
           navigate("/login");
 
           return;
         }
-
-        // -------------------------------------------
-        // FORBIDDEN
-        // -------------------------------------------
 
         if (
           error.response?.status === 403
@@ -394,10 +351,6 @@ function Dashboard() {
           return;
         }
 
-        // -------------------------------------------
-        // BAD REQUEST
-        // -------------------------------------------
-
         if (
           error.response?.status === 400
         ) {
@@ -409,10 +362,6 @@ function Dashboard() {
           return;
         }
 
-        // -------------------------------------------
-        // NOT FOUND
-        // -------------------------------------------
-
         if (
           error.response?.status === 404
         ) {
@@ -423,10 +372,6 @@ function Dashboard() {
 
           return;
         }
-
-        // -------------------------------------------
-        // SERVER ERROR
-        // -------------------------------------------
 
         setError(
           error.response?.data?.message ||
@@ -453,7 +398,8 @@ function Dashboard() {
     adoptionId: string,
     requestId: string
   ) => {
-    const responseText = informationResponses[requestId]?.trim();
+    const responseText =
+      informationResponses[requestId]?.trim();
 
     if (!responseText) {
       setError("Please enter your response.");
@@ -476,8 +422,12 @@ function Dashboard() {
       }));
 
       await fetchAdoptions();
+
     } catch (err: unknown) {
-      console.error("Information response failed:", err);
+      console.error(
+        "Information response failed:",
+        err
+      );
 
       if (axios.isAxiosError(err)) {
         setError(
@@ -485,10 +435,69 @@ function Dashboard() {
             "Unable to submit your response."
         );
       } else {
-        setError("Unable to submit your response.");
+        setError(
+          "Unable to submit your response."
+        );
       }
+
     } finally {
       setResponseLoading(null);
+    }
+  };
+
+  // ===================================================
+  // RESPOND TO MEET-AND-GREET
+  // ===================================================
+
+  const handleMeetAndGreetResponse = async (
+    adoptionId: string,
+    decision: "confirmed" | "cancelled"
+  ) => {
+    const message =
+      decision === "confirmed"
+        ? "Are you sure you want to confirm this meeting?"
+        : "Are you sure you want to decline this meeting?";
+
+    if (!window.confirm(message)) {
+      return;
+    }
+
+    try {
+      setMeetingLoading(adoptionId);
+      setError("");
+
+      await respondToMeetAndGreet(
+        adoptionId,
+        decision
+      );
+
+      await fetchAdoptions();
+
+      window.alert(
+        decision === "confirmed"
+          ? "Meet-and-greet confirmed successfully!"
+          : "Meet-and-greet cancelled successfully."
+      );
+
+    } catch (err: unknown) {
+      console.error(
+        "Meet-and-greet response failed:",
+        err
+      );
+
+      if (axios.isAxiosError(err)) {
+        setError(
+          err.response?.data?.message ||
+            "Unable to update the meeting response."
+        );
+      } else {
+        setError(
+          "Unable to update the meeting response."
+        );
+      }
+
+    } finally {
+      setMeetingLoading(null);
     }
   };
 
@@ -607,7 +616,7 @@ function Dashboard() {
             HEADER
         ================================================== */}
 
-        <div className=" rounded-2xl shadow-md p-6 md:p-8 mb-8">
+        <div className="rounded-2xl shadow-md p-6 md:p-8 mb-8">
 
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-5">
 
@@ -680,7 +689,7 @@ function Dashboard() {
 
           {/* TOTAL */}
 
-          <div className=" rounded-2xl shadow-md p-6">
+          <div className="rounded-2xl shadow-md p-6">
 
             <div className="flex items-center justify-between">
 
@@ -720,8 +729,7 @@ function Dashboard() {
                   {
                     adoptions.filter(
                       (adoption) =>
-                        adoption.status ===
-                        "pending"
+                        adoption.status === "pending"
                     ).length
                   }
                 </p>
@@ -752,8 +760,7 @@ function Dashboard() {
                   {
                     adoptions.filter(
                       (adoption) =>
-                        adoption.status ===
-                        "approved"
+                        adoption.status === "approved"
                     ).length
                   }
                 </p>
@@ -911,9 +918,7 @@ function Dashboard() {
                               {adoption.status
                                 .charAt(0)
                                 .toUpperCase() +
-                                adoption.status.slice(
-                                  1
-                                )}
+                                adoption.status.slice(1)}
                             </span>
 
                           </div>
@@ -929,8 +934,7 @@ function Dashboard() {
                               </p>
 
                               <p className="font-semibold text-gray-700 mt-1">
-                                {pet?.age ||
-                                  "N/A"}
+                                {pet?.age || "N/A"}
                               </p>
 
                             </div>
@@ -942,9 +946,7 @@ function Dashboard() {
                               </p>
 
                               <p className="font-semibold text-gray-700 mt-1">
-                                {formatDate(
-                                  adoption.createdAt
-                                )}
+                                {formatDate(adoption.createdAt)}
                               </p>
 
                             </div>
@@ -978,29 +980,18 @@ function Dashboard() {
                       >
 
                         <p className="font-semibold">
-                          {adoption.status ===
-                            "pending" &&
-                            "⏳ "}
+                          {adoption.status === "pending" && "⏳ "}
 
-                          {adoption.status ===
-                            "approved" &&
-                            "🎉 "}
+                          {adoption.status === "approved" && "🎉 "}
 
-                          {adoption.status ===
-                            "rejected" &&
-                            "❌ "}
+                          {adoption.status === "rejected" && "❌ "}
 
-                          {adoption.status ===
-                            "cancelled" &&
-                            "ℹ️ "}
+                          {adoption.status === "cancelled" && "ℹ️ "}
 
-                          {getStatusText(
-                            adoption.status
-                          )}
+                          {getStatusText(adoption.status)}
                         </p>
 
-                        {adoption.status ===
-                          "pending" && (
+                        {adoption.status === "pending" && (
 
                           <p className="text-sm mt-1">
                             The shelter responsible for
@@ -1010,8 +1001,7 @@ function Dashboard() {
 
                         )}
 
-                        {adoption.status ===
-                          "approved" && (
+                        {adoption.status === "approved" && (
 
                           <p className="text-sm mt-1">
                             Please contact the shelter for
@@ -1020,8 +1010,7 @@ function Dashboard() {
 
                         )}
 
-                        {adoption.status ===
-                          "rejected" && (
+                        {adoption.status === "rejected" && (
 
                           <p className="text-sm mt-1">
                             You can browse other available
@@ -1051,8 +1040,7 @@ function Dashboard() {
                             </p>
 
                             <p className="font-medium text-gray-700 mt-1 break-all">
-                              {adoption.email ||
-                                "N/A"}
+                              {adoption.email || "N/A"}
                             </p>
 
                           </div>
@@ -1064,8 +1052,7 @@ function Dashboard() {
                             </p>
 
                             <p className="font-medium text-gray-700 mt-1">
-                              {adoption.phone ||
-                                "N/A"}
+                              {adoption.phone || "N/A"}
                             </p>
 
                           </div>
@@ -1077,8 +1064,7 @@ function Dashboard() {
                             </p>
 
                             <p className="font-medium text-gray-700 mt-1">
-                              {adoption.occupation ||
-                                "N/A"}
+                              {adoption.occupation || "N/A"}
                             </p>
 
                           </div>
@@ -1090,8 +1076,7 @@ function Dashboard() {
                             </p>
 
                             <p className="font-medium text-gray-700 mt-1">
-                              {adoption.address ||
-                                "N/A"}
+                              {adoption.address || "N/A"}
                             </p>
 
                           </div>
@@ -1122,22 +1107,205 @@ function Dashboard() {
                       </div>
 
                       {/* =====================================
+                          MEET AND GREET
+                      ====================================== */}
+
+                      {adoption.meetAndGreet && (
+                        <div className="mt-6 border-t pt-6">
+
+                          <h4 className="mb-4 text-lg font-bold text-gray-800">
+                            🐾 Meet-and-Greet Appointment
+                          </h4>
+
+                          <div className="rounded-xl border border-purple-200 bg-purple-50 p-5">
+
+                            <div className="mb-4">
+
+                              <p className="text-sm text-gray-500">
+                                Meeting Status
+                              </p>
+
+                              <span
+                                className={`mt-2 inline-block rounded-full px-4 py-2 text-sm font-semibold ${
+                                  adoption.meetAndGreet.status === "proposed"
+                                    ? "bg-yellow-100 text-yellow-800"
+                                    : adoption.meetAndGreet.status === "confirmed"
+                                    ? "bg-green-100 text-green-800"
+                                    : adoption.meetAndGreet.status === "cancelled"
+                                    ? "bg-red-100 text-red-800"
+                                    : adoption.meetAndGreet.status === "completed"
+                                    ? "bg-blue-100 text-blue-800"
+                                    : "bg-gray-100 text-gray-700"
+                                }`}
+                              >
+                                {adoption.meetAndGreet.status
+                                  .replace("-", " ")
+                                  .replace(/\b\w/g, (letter) =>
+                                    letter.toUpperCase()
+                                  )}
+                              </span>
+
+                            </div>
+
+                            {adoption.meetAndGreet.scheduledAt && (
+                              <div className="mb-3">
+
+                                <p className="text-sm text-gray-500">
+                                  Date and Time
+                                </p>
+
+                                <p className="mt-1 font-semibold text-gray-800">
+                                  {new Date(
+                                    adoption.meetAndGreet.scheduledAt
+                                  ).toLocaleString("en-IN")}
+                                </p>
+
+                              </div>
+                            )}
+
+                            {adoption.meetAndGreet.location && (
+                              <div className="mb-3">
+
+                                <p className="text-sm text-gray-500">
+                                  Meeting Location
+                                </p>
+
+                                <p className="mt-1 font-semibold text-gray-800">
+                                  {adoption.meetAndGreet.location}
+                                </p>
+
+                              </div>
+                            )}
+
+                            {adoption.meetAndGreet.notes && (
+                              <div className="mb-3">
+
+                                <p className="text-sm text-gray-500">
+                                  Notes from Shelter
+                                </p>
+
+                                <p className="mt-1 whitespace-pre-wrap text-gray-700">
+                                  {adoption.meetAndGreet.notes}
+                                </p>
+
+                              </div>
+                            )}
+
+                            {/* CONFIRM / DECLINE */}
+
+                            {adoption.meetAndGreet.status === "proposed" &&
+                              adoption.status === "pending" && (
+
+                                <div className="mt-5 border-t border-purple-200 pt-4">
+
+                                  <p className="mb-3 text-sm font-medium text-gray-700">
+                                    The shelter has proposed a meeting.
+                                    Please confirm or decline.
+                                  </p>
+
+                                  <div className="flex flex-col gap-3 sm:flex-row">
+
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleMeetAndGreetResponse(
+                                          adoption._id,
+                                          "confirmed"
+                                        )
+                                      }
+                                      disabled={
+                                        meetingLoading === adoption._id
+                                      }
+                                      className="rounded-lg bg-green-600 px-5 py-3 font-semibold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                      {meetingLoading === adoption._id
+                                        ? "Updating..."
+                                        : "✓ Confirm Meeting"}
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleMeetAndGreetResponse(
+                                          adoption._id,
+                                          "cancelled"
+                                        )
+                                      }
+                                      disabled={
+                                        meetingLoading === adoption._id
+                                      }
+                                      className="rounded-lg bg-red-600 px-5 py-3 font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                      {meetingLoading === adoption._id
+                                        ? "Updating..."
+                                        : "✕ Decline Meeting"}
+                                    </button>
+
+                                  </div>
+
+                                </div>
+                              )}
+
+                            {/* CONFIRMED MESSAGE */}
+
+                            {adoption.meetAndGreet.status === "confirmed" && (
+                              <p className="mt-4 rounded-lg bg-green-100 p-3 text-sm font-medium text-green-800">
+                                Your meeting is confirmed.
+                                Please attend at the scheduled date and location.
+                              </p>
+                            )}
+
+                            {/* CANCELLED MESSAGE */}
+
+                            {adoption.meetAndGreet.status === "cancelled" && (
+                              <p className="mt-4 rounded-lg bg-red-100 p-3 text-sm font-medium text-red-800">
+                                This meeting has been cancelled.
+                              </p>
+                            )}
+
+                            {/* COMPLETED MESSAGE */}
+
+                            {adoption.meetAndGreet.status === "completed" && (
+                              <p className="mt-4 rounded-lg bg-blue-100 p-3 text-sm font-medium text-blue-800">
+                                This meeting has been completed.
+                              </p>
+                            )}
+
+                            {/* NOT SCHEDULED */}
+
+                            {adoption.meetAndGreet.status === "not-scheduled" && (
+                              <p className="mt-4 text-sm text-gray-500">
+                                The shelter has not scheduled a meeting yet.
+                              </p>
+                            )}
+
+                          </div>
+
+                        </div>
+                      )}
+
+                      {/* =====================================
                           SHELTER INFORMATION REQUESTS
                       ====================================== */}
 
                       {adoption.informationRequests &&
                         adoption.informationRequests.length > 0 && (
+
                           <div className="mt-6 border-t pt-6">
+
                             <h4 className="mb-4 text-lg font-bold text-gray-800">
                               Messages from Shelter
                             </h4>
 
                             <div className="space-y-4">
+
                               {adoption.informationRequests.map((request) => (
+
                                 <div
                                   key={request._id}
                                   className="rounded-xl border border-blue-200 bg-blue-50 p-4"
                                 >
+
                                   <p className="text-sm font-semibold text-gray-800">
                                     Information requested
                                   </p>
@@ -1148,26 +1316,40 @@ function Dashboard() {
 
                                   {request.requestedAt && (
                                     <p className="mt-2 text-xs text-gray-500">
-                                      Requested: {new Date(request.requestedAt).toLocaleString("en-IN")}
+                                      Requested:{" "}
+                                      {new Date(
+                                        request.requestedAt
+                                      ).toLocaleString("en-IN")}
                                     </p>
                                   )}
 
                                   {request.response?.trim() ? (
+
                                     <div className="mt-4 rounded-lg border border-green-200 bg-white p-3">
+
                                       <p className="text-sm font-semibold text-green-700">
                                         Your response
                                       </p>
+
                                       <p className="mt-1 whitespace-pre-wrap text-gray-700">
                                         {request.response}
                                       </p>
+
                                       {request.respondedAt && (
                                         <p className="mt-2 text-xs text-gray-500">
-                                          Replied: {new Date(request.respondedAt).toLocaleString("en-IN")}
+                                          Replied:{" "}
+                                          {new Date(
+                                            request.respondedAt
+                                          ).toLocaleString("en-IN")}
                                         </p>
                                       )}
+
                                     </div>
+
                                   ) : adoption.status === "pending" ? (
+
                                     <div className="mt-4">
+
                                       <label
                                         htmlFor={`response-${request._id}`}
                                         className="mb-2 block text-sm font-semibold text-gray-700"
@@ -1177,7 +1359,9 @@ function Dashboard() {
 
                                       <textarea
                                         id={`response-${request._id}`}
-                                        value={informationResponses[request._id] || ""}
+                                        value={
+                                          informationResponses[request._id] || ""
+                                        }
                                         onChange={(event) =>
                                           setInformationResponses((previous) => ({
                                             ...previous,
@@ -1208,15 +1392,23 @@ function Dashboard() {
                                           ? "Sending..."
                                           : "Send Reply"}
                                       </button>
+
                                     </div>
+
                                   ) : (
+
                                     <p className="mt-3 text-sm text-gray-500">
                                       No response submitted.
                                     </p>
+
                                   )}
+
                                 </div>
+
                               ))}
+
                             </div>
+
                           </div>
                         )}
 
@@ -1232,9 +1424,7 @@ function Dashboard() {
 
                           <button
                             onClick={() =>
-                              navigate(
-                                `/pets/${pet._id}`
-                              )
+                              navigate(`/pets/${pet._id}`)
                             }
                             className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 rounded-lg font-semibold transition"
                           >
@@ -1243,25 +1433,20 @@ function Dashboard() {
 
                         )}
 
-                        {/* CANCEL */}
+                        {/* CANCEL ADOPTION */}
 
-                        {adoption.status ===
-                          "pending" && (
+                        {adoption.status === "pending" && (
 
                           <button
                             onClick={() =>
-                              handleCancel(
-                                adoption._id
-                              )
+                              handleCancel(adoption._id)
                             }
                             disabled={
-                              cancelLoading ===
-                              adoption._id
+                              cancelLoading === adoption._id
                             }
                             className="bg-red-600 hover:bg-red-700 disabled:bg-red-300 text-white px-5 py-3 rounded-lg font-semibold transition"
                           >
-                            {cancelLoading ===
-                            adoption._id
+                            {cancelLoading === adoption._id
                               ? "Cancelling..."
                               : "✕ Cancel Request"}
                           </button>

@@ -37,10 +37,15 @@ type InformationRequest = {
 };
 
 type MeetAndGreet = {
-  scheduledAt: string;
+  scheduledAt: string | null;
   location: string;
   notes?: string;
-  status: "proposed" | "confirmed" | "cancelled";
+  status:
+    | "not-scheduled"
+    | "proposed"
+    | "confirmed"
+    | "cancelled"
+    | "completed";
 };
 
 type MeetingForm = {
@@ -1489,20 +1494,20 @@ function ShelterDashboard() {
                   <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
                     <div>
                       <h3 className="text-lg font-bold">
-                        {application.applicant?.name ||
-                          application.applicant?.email ||
-                          "Foster applicant"}
-                      </h3>
+                         {application.fosterId?.name ||
+                         application.fosterId?.email ||
+                         "Foster applicant"}</h3>
 
-                      <p className="mt-1 text-sm text-gray-600">
-                        Pet: {application.pet?.name || "Pet"}
-                      </p>
+                     <p className="mt-1 text-sm text-gray-600">
+                       Pet: {application.petId && typeof application.petId === "object"
+                       ? application.petId.name
+                       : application.petName || "Pet"}
+                       </p>
 
-                      {application.applicant?.email && (
+                      {application.fosterId?.email && (
                         <p className="mt-1 text-sm text-gray-600">
-                          Email: {application.applicant.email}
-                        </p>
-                      )}
+                          Email: {application.fosterId.email}
+                          </p>)}
 
                       {application.message && (
                         <p className="mt-3 whitespace-pre-wrap text-gray-700">
@@ -1701,9 +1706,11 @@ function ShelterDashboard() {
 
                       <p className="text-sm text-gray-700">
                         <strong>Scheduled:</strong>{" "}
-                        {new Date(
-                          adoption.meetAndGreet.scheduledAt
-                        ).toLocaleString()}
+                        {adoption.meetAndGreet.scheduledAt
+                          ? new Date(
+                              adoption.meetAndGreet.scheduledAt
+                            ).toLocaleString("en-IN")
+                          : "Not scheduled yet"}
                       </p>
 
                       <p className="mt-1 text-sm text-gray-700">
@@ -1730,6 +1737,7 @@ function ShelterDashboard() {
                   {/* Schedule a Meet & Greet */}
                   {adoption.status === "pending" &&
                     (!adoption.meetAndGreet ||
+                      adoption.meetAndGreet.status === "not-scheduled" ||
                       adoption.meetAndGreet.status === "cancelled") && (
                       <form
                         onSubmit={(event) => {
