@@ -2,10 +2,10 @@
 import axios from "axios";
 
 const api = axios.create({
-  baseURL: "https://petadoption-five.vercel.app/",
+  baseURL: "https://petadoptbackend-4dt0.onrender.com",
   headers: {
     "Content-Type": "application/json",
   },
 });
 
-export default api;
+export default api; 
